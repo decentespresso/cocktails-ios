@@ -48,13 +48,17 @@ struct BarView: View {
 				case "wish": marksView("wish")
 				case "made": marksView("made")
 				case "make": makeView
+				case "use": useView
 				case "set": settingsView
 				default: ingredientsView
 				}
 			}
 		}
 		// an empty bar opens on Ingredients (bar.js buildShell), once the bar has loaded
-		.onAppear { if member.loaded && member.items.isEmpty && tab == "make" { tab = "ing" } }
+		.onAppear {
+			if tab == "photo" { tab = "ing"; showPhoto = true }
+			if member.loaded && member.items.isEmpty && tab == "make" { tab = "ing" }
+		}
 		.onChange(of: member.loaded) { _, l in if l && member.items.isEmpty && tab == "make" { tab = "ing" } }
 		.refreshable { await member.load(); if let v = viewing { other = await member.shared(v.u, book) } }
 		.sheet(isPresented: $showPeople) { PeopleSheet(book: book) { p in look(p) } }
@@ -126,15 +130,22 @@ struct BarView: View {
 
 	private var tabs: some View {
 		let o = ix.owned(member.items)
-		let rows: [(String, String, Int?)] = viewing != nil
-			? (other?.wish != nil ? [("wish", T("They Liked"), ownMarks.wish.count)] : []) + (other?.made != nil ? [("made", T("They Made"), ownMarks.made.count)] : [])
-			: [("wish", T("Liked"), ownMarks.wish.count), ("made", T("Made"), ownMarks.made.count),
-			   ("make", T("You can make"), ix.makeable(o).count), ("ing", T("Ingredients"), member.items.count), ("set", T("Settings"), nil)]
+		var rows: [(String, String, Int?)] = []
+		if viewing != nil {
+			if other?.wish != nil { rows.append(("wish", T("They Liked"), ownMarks.wish.count)) }
+			if other?.made != nil { rows.append(("made", T("They Made"), ownMarks.made.count)) }
+		} else {
+			rows = [("wish", T("Liked"), ownMarks.wish.count), ("made", T("Made"), ownMarks.made.count), ("make", T("You can make"), ix.makeable(o).count)]
+			let n = useIds.count
+			if n > 0 { rows.append(("use", T("Use up"), n)) }
+			rows += [("ing", T("Ingredients"), member.items.count), ("set", T("Settings"), nil)]
+		}
 		// one line that scrolls sideways when the tabs don't fit (a phone, or a longer language),
 		// the chosen tab kept in view
+		let shown = rows
 		return VStack(spacing: 0) {
 			ScrollViewReader { sv in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 4) {
-				ForEach(rows, id: \.0) { k, label, n in
+				ForEach(shown, id: \.0) { k, label, n in
 					Button { tab = k } label: {
 						HStack(spacing: 6) {
 							Text(label).font(Theme.sans(15, tab == k ? .semibold : .medium)).foregroundStyle(tab == k ? Theme.ink : Theme.soft)
@@ -277,6 +288,54 @@ struct BarView: View {
 			standinsView(o)
 		}
 	}
+	// MARK: Use up (bar.js renderUse)
+
+	/// the current location's bottles that have book recipes adapted to use them (off-book,
+	/// homemade and rarely used bottles, lib/cocktails_profiles.tcl on the site)
+	private var useIds: [Int] {
+		_ = member.pendingVersion
+		return member.items.compactMap { it in it.t == "i" ? it.id : nil }.filter { !Profiles.adapt($0).isEmpty }
+	}
+	@ViewBuilder private var useView: some View {
+		let ids = useIds
+		VStack(alignment: .leading, spacing: 0) {
+			if ids.isEmpty {
+				empty(T("Nothing to use up here: every bottle at this location is in plenty of recipes. Bottles you photograph or make yourself show up here.")).padding(.top, 8)
+			} else {
+				Text(T("Bottles few recipes call for, with book recipes adapted to use them. Suggested by AI from the kinds of variations bartenders make; taste as you go."))
+					.font(Theme.sans(14.5)).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).padding(.top, 20)
+				ForEach(ids, id: \.self) { id in useBottle(id) }
+			}
+		}
+	}
+	@ViewBuilder private func useBottle(_ id: Int) -> some View {
+		let ad = Profiles.adapt(id)
+		let here = ad.filter { $0.book == book.key }, there = ad.filter { $0.book != book.key }
+		let key = "i:\(id)"
+		VStack(alignment: .leading, spacing: 10) {
+			HStack(spacing: 12) {
+				Pic(url: ix.keyImage(key), bg: nil).frame(width: 44, height: 56)
+				let nameText = Text(ix.name(id)).font(Theme.sans(19, .semibold)).foregroundStyle(Theme.ink)
+				if let r = itemRoute(.ing(id)) {
+					NavigationLink(value: r) { nameText }.buttonStyle(.plain)
+				} else { nameText }
+				Text("\(ad.count)").font(Theme.mono(11)).foregroundStyle(Theme.faint).padding(.horizontal, 6).padding(.vertical, 1).overlay(Capsule().stroke(Theme.line2))
+			}
+			if let p = Profiles.profile(id) {
+				(Text(T(p.notes)) + Text(p.flavours.isEmpty ? "" : "  " + p.flavours.map { T($0) }.joined(separator: " · ")).foregroundColor(Theme.faint))
+					.font(Theme.sans(14)).foregroundStyle(Theme.soft).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+			}
+			if !here.isEmpty { AdaptGrid(book: book, ads: here, showNeeds: true) }
+			ForEach(there, id: \.self) { a in
+				NavigationLink(value: Route.recipe(a.book, name: a.drink)) {
+					(Text(a.drink).fontWeight(.semibold).foregroundColor(Theme.ink) + Text("  " + Book.get(a.book).short + " · " + T("Instead of {other}", ["other": T(a.replacesName)])).foregroundColor(Theme.faint))
+						.font(Theme.sans(14)).fixedSize(horizontal: false, vertical: true)
+				}.buttonStyle(.plain)
+			}
+		}
+		.padding(.top, 26)
+	}
+
 	/// "With a stand-in" (bar.js renderStandins): a bottle you own stands in for what's missing
 	@ViewBuilder private func standinsView(_ o: BarIndex.Owned) -> some View {
 		let rows = member.items.isEmpty ? [] : ix.standins(o)

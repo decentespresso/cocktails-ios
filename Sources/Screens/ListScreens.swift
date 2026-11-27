@@ -340,6 +340,7 @@ struct IngredientView: View {
 							.frame(maxWidth: .infinity, alignment: .leading)
 							bottles(height: 150, single: true, width: 120)
 						}.padding(.top, 14)
+						tasteBlock(s)
 					} else {
 						bottles(height: 168, single: false).frame(maxWidth: .infinity)
 						title.padding(.top, 14)
@@ -354,6 +355,7 @@ struct IngredientView: View {
 							crumbRow
 							title.padding(.top, 14)
 							catChips(s, cats).padding(.top, 16)
+							if with.isEmpty { tasteBlock(s) }
 							pairsBlock(s)
 						}
 					} picture: { h in
@@ -374,7 +376,126 @@ struct IngredientView: View {
 				}.padding(.top, 24)
 			}
 			if !stands.isEmpty { standInBlock(stands, ingt) }
+			if with.isEmpty { adaptBlock(s, ingt) }
 		}
+	}
+}
+
+extension IngredientView {
+	fileprivate func iid(_ s: Store) -> Int? { s.ingredientId(name) ?? Book.all.lazy.compactMap({ $0.store.ingredientId(name) }).first }
+	/// "How it tastes" (pdt_taste_html): the AI-written note, its flavours, sweetness and
+	/// bitterness out of 5, and where the note comes from
+	@ViewBuilder fileprivate func tasteBlock(_ s: Store) -> some View {
+		if let id = iid(s), let p = Profiles.profile(id) { TasteView(p: p).padding(.top, 16) }
+	}
+	/// "Cocktails to make with {ingredient}" (pdt_adapt_section): book recipes adapted to use this
+	/// bottle in place of one of their ingredients; this book's as cards, the other books' as lines
+	@ViewBuilder fileprivate func adaptBlock(_ s: Store, _ ingt: String) -> some View {
+		let ad = iid(s).map { Profiles.adapt($0) } ?? []
+		let here = ad.filter { $0.book == book.key && s.drinkRef($0.id) != nil }
+		let there = ad.filter { $0.book != book.key }
+		if !here.isEmpty || !there.isEmpty {
+			Block(top: 38) {
+				SectionHead(title: T("Cocktails to make with {ingredient}", ["ingredient": ingt])) { EmptyView() }
+				Text(T("Recipes from the books, adapted to use this bottle in place of one of their ingredients. Suggested by AI from the kinds of variations bartenders make; taste as you go."))
+					.font(Theme.sans(14.5)).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).padding(.bottom, 14)
+				if !here.isEmpty { AdaptGrid(book: book, ads: here) }
+				ForEach(there, id: \.self) { a in
+					let ob = Book.get(a.book)
+					VStack(alignment: .leading, spacing: 6) {
+						HStack(alignment: .firstTextBaseline, spacing: 10) {
+							NavigationLink(value: Route.recipe(ob.key, name: a.drink)) {
+								Text(a.drink).font(Theme.sans(18, .semibold)).foregroundStyle(Theme.ink)
+							}.buttonStyle(.plain)
+							Text(ob.short).font(Theme.mono(11.5)).foregroundStyle(Theme.faint)
+						}
+						(Text(T("Instead of {other}", ["other": T(a.replacesName)])).fontWeight(.semibold).foregroundColor(Theme.ink)
+							+ Text((a.amount.isEmpty ? "" : " · " + T(a.amount)) + ": " + T(a.tip)))
+							.font(Theme.sans(14.5)).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+					}
+					.padding(.top, 20)
+				}
+			}.padding(.top, 24)
+		}
+	}
+}
+
+/// .taste: "How it tastes", the note, flavour pills and the sweetness / bitterness dots
+struct TasteView: View {
+	let p: Profiles.Profile
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Text(T("How it tastes")).font(Theme.mono(11.5)).kerning(0.9).textCase(.uppercase).foregroundStyle(Theme.faint).padding(.bottom, 4)
+			Text(T(p.notes)).font(Theme.sans(15)).foregroundStyle(Theme.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+			FlowLayout(spacing: 8, lineSpacing: 6) {
+				ForEach(p.flavours, id: \.self) { f in
+					Text(T(f)).font(Theme.sans(12.5)).foregroundStyle(Theme.soft)
+						.padding(.horizontal, 9).padding(.vertical, 1).overlay(Capsule().stroke(Theme.line2))
+				}
+				meter(T("Sweetness"), p.sweetness)
+				meter(T("Bitterness"), p.bitterness)
+			}.padding(.top, 8)
+			Text(p.source).font(Theme.sans(11.5)).foregroundStyle(Theme.faint).padding(.top, 6)
+		}
+		.frame(maxWidth: 620, alignment: .leading)
+	}
+	@ViewBuilder private func meter(_ label: String, _ v: Double?) -> some View {
+		if let v {
+			let n = max(0, min(5, Int(v.rounded())))
+			HStack(spacing: 4) {
+				Text(label).font(Theme.mono(11)).foregroundStyle(Theme.faint)
+				HStack(spacing: 2) {
+					ForEach(0..<5, id: \.self) { i in
+						Circle().fill(i < n ? Theme.acc : Color.clear).overlay(Circle().stroke(i < n ? Theme.acc : Theme.line2)).frame(width: 7, height: 7)
+					}
+				}
+			}
+			.accessibilityElement(children: .ignore).accessibilityLabel("\(label) \(n)/5")
+		}
+	}
+}
+
+/// adapted recipes as cards: the drink, "Instead of {other} · amount" and the tip; with
+/// "Also needs" / "You have everything else" when the member's bar is known (bar.js renderUse)
+struct AdaptGrid: View {
+	let book: Book
+	let ads: [Profiles.Adapt]
+	var showNeeds = false
+	@ObservedObject private var member = Member.shared
+	@Environment(\.vw) private var vw
+	var body: some View {
+		let s = book.store
+		let rows = ads.compactMap { a -> (Profiles.Adapt, DrinkRef, [String]?)? in
+			guard let d = s.drinkRef(a.id) else { return nil }
+			return (a, d, showNeeds ? needs(a) : nil)
+		}.sorted { ($0.2?.count ?? 0) < ($1.2?.count ?? 0) }
+		LazyVGrid(columns: Theme.phone(vw) ? Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: 2)
+				: [GridItem(.adaptive(minimum: 210), spacing: 26, alignment: .top)],
+				alignment: .leading, spacing: Theme.phone(vw) ? 14 : 34) {
+			ForEach(rows, id: \.0) { a, d, miss in
+				NavigationLink(value: Route.recipe(book.key, name: d.name)) {
+					DrinkCard(card: s.card(d), description: T(a.tip), extra: AnyView(VStack(alignment: .leading, spacing: 0) {
+						(Text(T("Instead of {other}", ["other": T(a.replacesName)])).fontWeight(.semibold) + Text(a.amount.isEmpty ? "" : " · " + T(a.amount)))
+							.font(Theme.sans(12.2)).foregroundStyle(Theme.acc).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
+						if let miss {
+							Text(miss.isEmpty ? T("You have everything else") : T("Also needs: {items}", ["items": miss.prefix(4).joined(separator: ", ") + (miss.count > 4 ? ", …" : "")]))
+								.font(Theme.sans(12.2, miss.isEmpty ? .semibold : .regular)).foregroundStyle(miss.isEmpty ? Theme.ink : Theme.soft)
+								.padding(.top, 6).fixedSize(horizontal: false, vertical: true)
+						}
+					}))
+				}.buttonStyle(.plain)
+			}
+		}
+	}
+	/// what else the recipe needs, with this bottle standing in for the one it replaces
+	private func needs(_ a: Profiles.Adapt) -> [String] {
+		let ix = BarIndex.of(book), o = ix.owned(member.items)
+		guard let r = ix.recById(a.id) else { return [] }
+		var seen = Set<Int>(), out: [String] = []
+		for q in r.req where q.id != a.replaces && !o.ex.contains(q.id) && !(!q.kind.isEmpty && o.gen.contains(q.kind)) && !seen.contains(q.id) {
+			seen.insert(q.id); out.append(T(q.name))
+		}
+		return out
 	}
 }
 

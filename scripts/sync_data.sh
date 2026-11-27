@@ -5,9 +5,12 @@
 # Re-run after the site's data or pictures change, then rebuild.
 set -euo pipefail
 D=${D:-/d}
-OUT="$(cd "$(dirname "$0")/.." && pwd)/Resources/Data"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$HERE/../Resources/Data"
 rm -rf "$OUT"; mkdir -p "$OUT/img"
-for f in pdt.db deathco.db pdt_similar_taste.json deathco_similar_taste.json ingredient_substitutes.json; do
+# ingredient_profiles.json: each bottle's tasting note; ingredient_adaptations.json: book recipes
+# adapted to use bottles few recipes call for (lib/cocktails_profiles.tcl on the site)
+for f in pdt.db deathco.db pdt_similar_taste.json deathco_similar_taste.json ingredient_substitutes.json ingredient_profiles.json ingredient_adaptations.json; do
 	cp "$D/admin/$f" "$OUT/"
 done
 cd "$D/cocktails/img"
@@ -40,5 +43,5 @@ cp maker/shaker-scale.jpg "$OUT/img/maker/"
 # the scale picture on the recipe page's "Make this cocktail" button
 cp "$D/img/small/DE-SCALETHIN_V2-75870-add-06_220x142.avif" "$OUT/img/scale-cta.avif"
 # the site's translations of every phrase the app shows (live /admin/api/translation, read-only)
-python3 "$(dirname "$0")/sync_lang.py"
+python3 "$HERE/sync_lang.py"
 du -sh "$OUT"

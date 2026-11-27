@@ -440,6 +440,11 @@ final class Store {
 		let v = db.one("SELECT name FROM ingredient WHERE ingredient_id=?1", id)
 		return v.isNull ? nil : v.string
 	}
+	/// one drink by id (an adapted recipe's), nil if this book hasn't it
+	func drinkRef(_ id: Int) -> DrinkRef? {
+		let v = db.one("SELECT name FROM drink WHERE drink_id=?1", id)
+		return v.isNull ? nil : DrinkRef(id: id, name: v.string)
+	}
 	func ingredientExists(_ name: String) -> Bool { db.one("SELECT COUNT(*) FROM ingredient WHERE name=?1", name).int > 0 }
 	func ingredientId(_ name: String) -> Int? {
 		let v = db.one("SELECT ingredient_id FROM ingredient WHERE name=?1", name)

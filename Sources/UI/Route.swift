@@ -89,7 +89,8 @@ extension Route {
 		case "ingredients": page = s3.isEmpty ? .ingredients(b) : .ingredient(b, name: s3, with: s4)
 		case "search": page = .search(b, q: q("q"))
 		case "usage": page = .usage(b)
-		case "bar": page = .bar(b, tab: comps.fragment ?? "make")
+		// /<book>/bar/photo, the site's "Add bottles from photos": Your Bar with that sheet open
+		case "bar": page = .bar(b, tab: s3 == "photo" ? "photo" : comps.fragment ?? "make")
 		default: page = nil
 		}
 		return [.home(b)] + (page.map { [$0] } ?? [])

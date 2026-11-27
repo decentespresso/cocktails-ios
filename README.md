@@ -11,6 +11,7 @@ Status: a work in progress, not yet in the App Store. It runs as a Mac Catalyst 
 - **Browse:** choose a book, then browse its cocktails by popularity, A–Z, base spirit or sweetness, by spirit and spirit pairs ("gin + Campari"), by ingredient and ingredient type, and by glass. Search covers drinks, ingredients and spirit types.
 - **Recipes:** every step in grams (and ounces), the glass and method, and Decent's own description. Each recipe also has alcohol, sugar and acid figures, similar cocktails with how they differ, and the same drink in the other book. Tap a photo to see it larger, as on the site.
 - **Members:** sign in with a decentespresso.com account (OAuth, client `cocktails-ios`) for Your Bar, the Wishlist and the Made list with notes. They are the same data the website keeps, so a change on one shows on the other.
+- **Bottles of your own:** add up to 100 bottles at once from photos (the site works out what each is; "Wrong name?" corrects it, Undo takes it out), or describe something homemade (a limoncello, an infused spirit). Every bottle page has an AI-written note on how it tastes, and bottles few recipes call for get book recipes adapted to use them. Your Bar's **Use up** tab lists those bottles with their adapted recipes, the ones you have everything else for first.
 - **The Half Decent Scale:** make a drink step by step over Bluetooth. Each step tares the scale and shows what to pour, and the end screen compares your drink with the recipe.
 - **Languages:** the website's own translations (German, French, Spanish, Korean, Arabic, Simplified and Traditional Chinese), from the globe menu or the device language. Light and dark mode follow the system.
 
@@ -36,7 +37,7 @@ Or open `Cocktails.xcodeproj` in Xcode and run on an iPhone simulator or "My Mac
 
 `scripts/sync_data.sh` copies the data into `Resources/Data/`:
 - the two book databases (`pdt.db`, `deathco.db`, SQLite)
-- the taste and substitute notes (JSON)
+- the taste and substitute notes, each bottle's tasting note (`ingredient_profiles.json`) and the recipes adapted to use it (`ingredient_adaptations.json`) (JSON)
 - the AVIF pictures
 - the translations (`lang/<code>.json`), which `scripts/sync_lang.py` reads from the website's phrase table (it needs a Decent admin API token)
 
@@ -55,6 +56,7 @@ Sources/
     Recipe.swift         one recipe: the steps in grams, serve row, facts, similar drinks
     Img.swift            where pictures are (the db's image column), and the site's full-size copies
     Lang.swift           the language, T() / TM() lookups in the site's phrase table
+    Profiles.swift       how each bottle tastes, and book recipes adapted to use it
   Members/
     Account.swift        sign-in (OAuth + PKCE), the token in the Keychain, the site's permacookies
     Member.swift         Wishlist, Made, notes, Your Bar: read and written like the website

@@ -406,7 +406,10 @@ enum Substitutes {
 /// bottles the member photographed that wait for an admin (GET /cocktails/api/me "bottles"), with
 /// their photo saved on the device; Member fills this, the bar index reads it for names and pictures
 enum PendingBottles {
-	struct P { let id: Int; let name: String; let cat: String; let kind: String; let file: URL? }
+	struct P { let id: Int; let name: String; let cat: String; let kind: String; let file: URL?
+		/// its tasting note and adapted recipes, once the site has written them
+		var profile: Profiles.Profile? = nil
+		var adapt: [Profiles.Adapt] = [] }
 	private static var byId: [Int: P] = [:]
 	private static let lock = NSLock()
 	static func set(_ ps: [P]) { lock.lock(); byId = Dictionary(ps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }); lock.unlock() }

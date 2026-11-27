@@ -70,7 +70,8 @@ final class Member: ObservableObject {
 			if !FileManager.default.fileExists(atPath: f.path), !photo.isEmpty,
 			   let (d, code) = await account.fetch(String(photo.dropFirst())), code == 200 { try? d.write(to: f) }
 			ps.append(.init(id: id, name: r["name"] as? String ?? "", cat: r["category"] as? String ?? "", kind: r["kind"] as? String ?? "",
-				file: FileManager.default.fileExists(atPath: f.path) ? f : nil))
+				file: FileManager.default.fileExists(atPath: f.path) ? f : nil,
+				profile: Profiles.parseProfile(r["profile"] as? [String: Any]), adapt: Profiles.parseAdapt(r["adapt"] as? [[String: Any]])))
 		}
 		PendingBottles.set(ps)
 		pendingVersion += 1
@@ -192,21 +193,36 @@ final class Member: ObservableObject {
 		send("DELETE", "following/\(u)")
 	}
 
-	// MARK: a photographed bottle
+	// MARK: photographed and homemade bottles (the site's /<book>/bar/photo page)
 
-	/// upload it; the site identifies it and adds it to the current bar. Returns what to tell the
-	/// member: (added, message)
-	func addBottle(photo jpeg: Data) async -> (ok: Bool, message: String) {
-		let (code, j) = await account.uploadBottle(jpeg)
-		if code == 200, j["ok"] as? Bool == true {
-			let name = j["name"] as? String ?? ""
-			await load()
-			var m = T("Added {name} to Your Bar.", ["name": name])
-			if j["how"] as? String == "new" { m += "\n" + T("It's new to us: it shows with your photo until we've made its picture.") }
-			return (true, m)
-		}
-		return (false, j["error"] as? String ?? T("Something went wrong. Please try again."))
+	/// what the site said about one photo or homemade bottle
+	struct Placed: Equatable { let id: Int; let name: String; let how: String; let had: Bool; let token: String }
+	private static func placed(_ j: [String: Any]) -> Placed? {
+		guard j["ok"] as? Bool == true, let id = int(j["id"]) else { return nil }
+		return Placed(id: id, name: j["name"] as? String ?? "", how: j["how"] as? String ?? "", had: j["had"] as? Bool ?? false, token: j["token"] as? String ?? "")
 	}
+	/// upload a photo; the site identifies it and adds it to the current bar. Call load() once a
+	/// batch is done. Returns what it became, or the error to show
+	func addBottle(photo jpeg: Data) async -> Result<Placed, BottleError> {
+		let (code, j) = await account.uploadBottle(jpeg)
+		if code == 200, let p = Self.placed(j) { return .success(p) }
+		return .failure(BottleError(j["error"] as? String ?? T("Something went wrong. Please try again.")))
+	}
+	/// "Wrong name?": what the photo really is (PUT bottles/<id>)
+	func renameBottle(_ p: Placed, to name: String) async -> Placed? {
+		let (code, j) = await account.apiReply("PUT", "bottles/\(p.id)", fields: ["name": name, "token": p.token, "had": p.had ? "1" : "0"])
+		return code == 200 ? Self.placed(j) : nil
+	}
+	/// "Undo": out of Your Bar again (DELETE bottles/<id>)
+	func undoBottle(_ p: Placed) async { _ = await account.apiReply("DELETE", "bottles/\(p.id)") }
+	/// something the member made: name, made_from, base (a kind), sweet (dry|medium|sweet), abv
+	func addHomemade(_ fields: [String: String], photo: Data?) async -> Result<Placed, BottleError> {
+		var f = fields; f["homemade"] = "1"
+		let (code, j) = await account.uploadBottle(photo, fields: f)
+		if code == 200, let p = Self.placed(j) { await load(); return .success(p) }
+		return .failure(BottleError(j["error"] as? String ?? T("Something went wrong. Please try again.")))
+	}
+	struct BottleError: Error { let message: String; init(_ m: String) { message = m } }
 
 	// MARK: can make (pdt_canmake_names), per book
 
